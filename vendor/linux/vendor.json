@@ -1,0 +1,8 @@
+{
+  "license_directory": "licenses",
+  "folder": "linux",
+  "version": "1",
+  "source": "written for SDOS; src/fonts.h: X.Org font-misc-misc (misc-fixed)",
+  "license": "part of SDOS; fonts: public domain",
+  "integration": "/SDOS/TERM/TOOLS/LINUX.BIN, x86_64, ring 3. Runs unchanged Linux programs with the system calls of vendor/musl/build/sdos/posix.c."
+}

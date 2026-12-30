@@ -1,0 +1,4 @@
+src/fonts.h was converted from the misc-fixed fonts 6x13, 8x13, 9x15 and 10x20 of
+X.Org (font-misc-misc). Their notice:
+
+    Public domain font.  Share and enjoy.
