@@ -1,0 +1,2 @@
+# GitHub takes vendor/ for other people's code and would not count or scan it. Here it is code for SDOS.
+vendor/** linguist-vendored=false
