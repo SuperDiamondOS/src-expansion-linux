@@ -414,9 +414,18 @@ static struct Open* list_memory(void) {
     }
     if (v) api->mem_free(v); if (text) api->mem_free(text); return o;
 }
+/* How many processors threads can use, and the same as a number with that many bits. */
+static int processor_count(void) { unsigned long set = 0; return sys(SYS_sched_getaffinity, 0, sizeof(set), (long)&set, 0, 0, 0) > 0 && set ? __builtin_popcountl(set) : 1; }
 /* Text files that Linux makes up (/proc). */
 static struct Open* made_up(const char* p) {
-    char text[1024], *q = text, own_name[64]; if (!strcmp(p, "/proc") || !strcmp(p, "/proc/")) return list_programs(); if (strncmp(p, "/proc/", 6)) return 0;
+    char text[8192], *q = text, own_name[64]; if (!strcmp(p, "/proc") || !strcmp(p, "/proc/")) return list_programs();
+    /* sysconf(_SC_NPROCESSORS_ONLN) of glibc reads this one. */
+    if (!strncmp(p, "/sys/devices/system/cpu/", 24)) {
+        if (strcmp(p + 24, "online") && strcmp(p + 24, "present") && strcmp(p + 24, "possible")) return 0;
+        q = put_text(q, "0"); if (processor_count() > 1) { q = put_text(q, "-"); q = put_number(q, (unsigned long)processor_count() - 1); }
+        q = put_text(q, "\n"); return text_file(text, (size_t)(q - text));
+    }
+    if (strncmp(p, "/proc/", 6)) return 0;
     p += 6; if (!strcmp(p, "sdos/tcp")) return list_links();
     if (*p >= '0' && *p <= '9') {
         int pid = 0; while (*p >= '0' && *p <= '9' && pid < 100000000) pid = pid * 10 + *p++ - '0'; if (*p != '/' || strlen(p) > 40) return 0;
@@ -427,7 +436,10 @@ static struct Open* made_up(const char* p) {
     if (!strcmp(p, "meminfo")) { q = put_text(q, "MemTotal: "); q = put_number(q, u.heap_total / 1024); q = put_text(q, " kB\nMemFree: "); q = put_number(q, u.heap_free / 1024); q = put_text(q, " kB\nMemAvailable: "); q = put_number(q, u.heap_free / 1024); q = put_text(q, " kB\nBuffers: 0 kB\nCached: 0 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n"); }
     else if (!strcmp(p, "uptime")) { q = put_number(q, now_ms() / 1000); q = put_text(q, ".00 0.00\n"); }
     else if (!strcmp(p, "version")) q = put_text(q, "Linux version 6.1.0-sdos (" SYSTEM_NAME ")\n");
-    else if (!strcmp(p, "cpuinfo")) q = put_text(q, "processor\t: 0\nvendor_id\t: SDOS\nmodel name\t: x86_64 processor\ncpu cores\t: 1\n\n");
+    else if (!strcmp(p, "cpuinfo")) for (int i = 0, n = processor_count(); i < n; i++) {
+        q = put_text(q, "processor\t: "); q = put_number(q, (unsigned long)i); q = put_text(q, "\nvendor_id\t: SDOS\nmodel name\t: x86_64 processor\nphysical id\t: 0\nsiblings\t: "); q = put_number(q, (unsigned long)n);
+        q = put_text(q, "\ncore id\t\t: "); q = put_number(q, (unsigned long)i); q = put_text(q, "\ncpu cores\t: "); q = put_number(q, (unsigned long)n); q = put_text(q, "\n\n");
+    }
     else if (!strcmp(p, "self/cmdline")) { for (char* const* v = lx_argv; v && *v && q + strlen(*v) + 2 < text + sizeof(text); v++) q = put_text(q, *v) + 1; }
     else if (!strcmp(p, "self/comm")) { const char* name = strrchr(self_path, '/'); name = name ? name + 1 : self_path; strncpy(q, name, 15); q[15] = 0; q += strlen(q); q = put_text(q, "\n"); }
     else if (!strcmp(p, "filesystems")) q = put_text(q, "nodev\tproc\nnodev\ttmpfs\n\tvfat\n");
@@ -437,7 +449,8 @@ static struct Open* made_up(const char* p) {
         if (p[9] == 'u') {
             q = put_text(q, "Name:\t"); q = put_text(q, own); q = put_text(q, "\nUmask:\t0022\nState:\tR (running)\nTgid:\t"); q = put_number(q, (unsigned long)self_pid); q = put_text(q, "\nNgid:\t0\nPid:\t"); q = put_number(q, (unsigned long)self_pid);
             q = put_text(q, "\nPPid:\t"); q = put_number(q, (unsigned long)parent_pid); q = put_text(q, "\nTracerPid:\t0\nUid:\t0\t0\t0\t0\nGid:\t0\t0\t0\t0\nFDSize:\t1024\nVmPeak:\t"); q = put_number(q, used / 1024); q = put_text(q, " kB\nVmSize:\t"); q = put_number(q, used / 1024); q = put_text(q, " kB\nVmHWM:\t"); q = put_number(q, used / 1024);
-            q = put_text(q, " kB\nVmRSS:\t"); q = put_number(q, used / 1024); q = put_text(q, " kB\nVmSwap:\t0 kB\nThreads:\t"); q = put_number(q, n); q = put_text(q, "\nNoNewPrivs:\t0\nSeccomp:\t0\nCpus_allowed:\t1\nCpus_allowed_list:\t0\n");
+            q = put_text(q, " kB\nVmRSS:\t"); q = put_number(q, used / 1024); q = put_text(q, " kB\nVmSwap:\t0 kB\nThreads:\t"); q = put_number(q, n); q = put_text(q, "\nNoNewPrivs:\t0\nSeccomp:\t0\nCpus_allowed:\t"); q = put_hex(q, (1UL << processor_count()) - 1);
+            q = put_text(q, "\nCpus_allowed_list:\t0"); if (processor_count() > 1) { q = put_text(q, "-"); q = put_number(q, (unsigned long)processor_count() - 1); } q = put_text(q, "\n");
         } else if (p[9]) { q = put_number(q, used / 4096); q = put_text(q, " "); q = put_number(q, used / 4096); q = put_text(q, " 0 0 0 0 0\n"); }
         else {
             q = put_number(q, (unsigned long)self_pid); q = put_text(q, " ("); q = put_text(q, own); q = put_text(q, ") R "); q = put_number(q, (unsigned long)parent_pid); int in, group = group_of(self_pid, &in); q = put_text(q, " "); q = put_number(q, (unsigned long)group); q = put_text(q, " "); q = put_number(q, (unsigned long)in); q = put_text(q, " 0 -1 0 0 0 0 0 ");
@@ -1045,7 +1058,7 @@ static int lx_call(long n, long a, long b, long c, long d, long e, long f, long*
         if (p && !strcmp(p, "/etc/mtab") && (flags & O_ACCMODE) == O_RDONLY) { *r = fd_new(list_mounts(0), 0, !!(flags & O_CLOEXEC)); return 1; }
         if (p && !strcmp(p, "/dev/dsp")) { *r = sound_open(flags); return 1; }
         if (shm_folder(p)) { int rc = shm_open_name(p, flags, &o); *r = rc ? rc : fd_new(o, 0, !!(flags & O_CLOEXEC)); return 1; }
-        if (!p || strncmp(p, "/proc", 5) || !(o = made_up(p))) return 0; o->flags = O_RDONLY | (flags & O_NONBLOCK); *r = fd_new(o, 0, !!(flags & O_CLOEXEC)); return 1; }     /* Chromium checks that it cannot write */
+        if (!p || (strncmp(p, "/proc", 5) && strncmp(p, "/sys/", 5)) || !(o = made_up(p))) return 0; o->flags = O_RDONLY | (flags & O_NONBLOCK); *r = fd_new(o, 0, !!(flags & O_CLOEXEC)); return 1; }     /* Chromium checks that it cannot write */
     case SYS_unlink: case SYS_unlinkat: { const char* p = (char*)(n == SYS_unlink ? a : b); if (!shm_folder(p)) return 0; *r = shm_unlink_name(p); return 1; }
     case SYS_mkdir: case SYS_mkdirat: case SYS_chmod: case SYS_fchmodat: case SYS_fchmod: {
         int made = n == SYS_mkdir || n == SYS_mkdirat, at = n == SYS_mkdirat || n == SYS_fchmodat; const char* p = (char*)(at ? b : a); mode_t mode = (mode_t)(at ? c : b); struct kstat k;
